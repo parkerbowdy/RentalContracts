@@ -7,13 +7,13 @@ export function forgetStation(local, station) {
  const devices = readDevices(local);
  if (station in devices) { delete devices[station]; local.setItem(KEEP, JSON.stringify(devices)); }
 }
-export function installMirror(proto, session, local) {
+export function installMirror(proto, session, local, skip = new Set()) {
  const nativeSet = proto.setItem, nativeRemove = proto.removeItem;
  proto.setItem = function (key, value) {
   nativeSet.call(this, key, value);
   if (this !== session || key !== 'jt_session') return;
   const station = session.getItem('jt_station');
-  if (!station) return;
+  if (!station || skip.has(station)) return;
   try {
    const parsed = JSON.parse(value);
    if (!parsed || !parsed.refresh_token) return;
@@ -26,6 +26,12 @@ export function installMirror(proto, session, local) {
   nativeRemove.call(this, key);
   if (this === session && key === 'jt_session') { const station = session.getItem('jt_station'); if (station) forgetStation(local, station); }
  };
+}
+export function shouldReload(session, now = Date.now()) {
+ const last = Number(session.getItem('jt_login_reload') || 0);
+ if (now - last < 10000) return false;
+ session.setItem('jt_login_reload', String(now));
+ return true;
 }
 export async function quickSignIn({station, local, session, fetchFn = fetch, url = URL, key = KEY}) {
  const saved = readDevices(local)[station];
@@ -48,17 +54,18 @@ export async function quickSignIn({station, local, session, fetchFn = fetch, url
 }
 if (typeof document !== 'undefined' && document.getElementById('pinForm')) {
  const $ = id => document.getElementById(id);
- installMirror(Storage.prototype, sessionStorage, localStorage);
  const stations = [...document.querySelectorAll('#stations button')];
+ const forgetful = new Set(stations.filter(b => b.dataset.remember === 'no').map(b => b.dataset.user));
+ installMirror(Storage.prototype, sessionStorage, localStorage, forgetful);
  let username = '';
- const label = () => { const saved = readDevices(localStorage); stations.forEach(b => { b.textContent = b.dataset.user + (saved[b.dataset.user] ? ' \u00b7 tap to sign in' : ''); }); };
+ const label = () => { const saved = readDevices(localStorage); stations.forEach(b => { b.textContent = b.dataset.user + (saved[b.dataset.user] && !forgetful.has(b.dataset.user) ? ' \u00b7 tap to sign in' : ''); }); };
  const open = async name => { $('pinScreen').classList.add('hidden'); $('pinStatus').className = ''; $('pinStatus').textContent = 'Welcome, ' + name; await import('./app.js'); };
  const note = (text, bad = false) => { $('pinStatus').className = bad ? 'error' : ''; $('pinStatus').textContent = text; };
  label();
  stations.forEach(b => b.onclick = async () => {
   username = b.dataset.user;
   stations.forEach(x => x.classList.toggle('active', x === b));
-  if (!readDevices(localStorage)[username]) { note('PIN for ' + username); $('pin').focus(); return; }
+  if (forgetful.has(username) || !readDevices(localStorage)[username]) { note('PIN for ' + username); $('pin').focus(); return; }
   note('Signing in ' + username + '...');
   try { const who = await quickSignIn({station: username, local: localStorage, session: sessionStorage}); await open(who.name); }
   catch (err) {
@@ -86,4 +93,6 @@ if (typeof document !== 'undefined' && document.getElementById('pinForm')) {
   $('pinScreen').classList.add('hidden');
   import('./app.js').catch(err => { $('pinScreen').classList.remove('hidden'); note('Unable to restore the rental app: ' + err.message, true); });
  }
+ const appBox = $('app');
+ if (appBox) new MutationObserver(() => { if ($('loginForm') && shouldReload(sessionStorage)) location.reload(); }).observe(appBox, {childList: true, subtree: true});
 }
