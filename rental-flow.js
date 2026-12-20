@@ -1,65 +1,65 @@
 const $ = id => document.getElementById(id);
-function install() {
- const form = $('rentalForm'), confirm = $('previewButton'), canvas = $('signature');
- if (!form || !confirm || !canvas || form.dataset.signatureFlow || typeof confirm.onclick !== 'function') return;
+export const DELAY = 400;
+const showStatus = (text, bad = false) => { const s = $('status'); if (s) { s.textContent = text; s.className = bad ? 'error' : 'ok'; } };
+export function install() {
+ const form = $('rentalForm'), preview = $('previewButton'), canvas = $('signature');
+ if (!form || !preview || !canvas || form.dataset.signatureFlow || typeof preview.onclick !== 'function') return;
  form.dataset.signatureFlow = '1';
- const runPreview = confirm.onclick;
- const calculate = document.createElement('button');
- calculate.type = 'button';
- calculate.id = 'calculateTimesButton';
- calculate.textContent = 'Calculate rental times';
- confirm.before(calculate);
- const heading = canvas.previousElementSibling;
- form.insertBefore(confirm, heading && heading.tagName === 'H3' ? heading : canvas);
- confirm.textContent = 'Confirm information — enable signing';
- const note = document.createElement('p');
- note.id = 'confirmationNote';
- note.setAttribute('role', 'status');
- note.textContent = 'Finish customer details, attach the ID and accept the terms. Then confirm here before signing.';
- confirm.after(note);
- const reset = () => $('name').dispatchEvent(new Event('input', {bubbles:true}));
- const successful = () => $('previewSummary')?.textContent.startsWith('Confirmed:');
- const showStatus = (text, bad = false) => { const s = $('status'); if (s) { s.textContent = text; s.className = bad ? 'error' : 'ok'; } };
- calculate.onclick = async () => {
-  if (calculate.disabled || confirm.disabled) return;
-  calculate.disabled = true;
-  try {
-   await runPreview.call(confirm);
-   if (!form.isConnected) return;
-   const ok = successful();
-   const summary = $('previewSummary').textContent;
-   reset();
-   if (ok) {
-    $('previewSummary').textContent = summary.replace(/^Confirmed:/, 'Calculated:') + ' Finish the form, then confirm information above the signature.';
-    showStatus('Rental times calculated. Finish the form, then confirm information above the signature.');
-   }
-  } finally { calculate.disabled = false; }
+ const runPreview = preview.onclick;
+ preview.textContent = 'Recalculate rental times';
+ const section = form.closest('section');
+ const manual = (section ? section.textContent.slice(0, 400) : '').includes('Other / Manual');
+ let timer = null, running = false, rerun = false;
+ const quiet = async () => {
+  timer = null;
+  if (running) { rerun = true; return; }
+  if (!form.isConnected || !$('outTime') || !$('outTime').value || (manual && !$('dueTime').value.trim())) return;
+  running = true;
+  const status = $('status'), text = status ? status.textContent : '', cls = status ? status.className : '';
+  try { await runPreview.call(preview); } finally { running = false; }
+  if (!form.isConnected) return;
+  const summary = $('previewSummary'), ok = !!summary && summary.textContent.startsWith('Confirmed:');
+  if (status) { status.textContent = text; status.className = cls; }
+  if (ok) { summary.textContent = summary.textContent.replace('Confirmed:', 'Calculated:'); $('sigNote').textContent = 'Sign here.'; }
+  if (rerun) { rerun = false; schedule(); }
  };
- confirm.onclick = async () => {
-  if (confirm.disabled || calculate.disabled) return;
-  if (!form.reportValidity()) { note.textContent = 'Complete the required fields and accept the terms before confirming.'; return; }
-  const image = $('idPreview');
-  if (!image || image.classList.contains('hidden') || !image.getAttribute('src')) {
-   note.textContent = 'Attach the customer ID image before confirming.';
-   showStatus(note.textContent, true);
-   return;
-  }
-  calculate.disabled = true;
-  try {
-   await runPreview.call(confirm);
-   if (!form.isConnected) return;
-   if (successful()) {
-    note.textContent = 'Information confirmed. Review the confirmed times above, then sign below. Any edits require confirmation again.';
-    $('sigNote').textContent = 'Information confirmed. Sign here.';
-    showStatus('Information confirmed. The customer can now sign.');
-   } else { note.textContent = $('status')?.textContent || 'Confirmation failed. Review the form.'; }
-  } finally { calculate.disabled = false; }
- };
+ const schedule = () => { clearTimeout(timer); timer = setTimeout(quiet, DELAY); };
  form.addEventListener('input', event => {
   if (event.target.id === 'barcode' || event.target.id === 'findCustomer') return;
-  note.textContent = 'Information changed. Confirm here again before signing.';
+  schedule();
  });
- $('sigNote').textContent = 'Click Confirm information above before signing.';
+ canvas.addEventListener('pointerdown', event => {
+  if (running || timer) { event.stopImmediatePropagation(); event.preventDefault(); showStatus('Updating the rental times. Touch the signature box again in a moment.'); }
+ }, true);
+ $('sigNote').textContent = 'Sign here. The rental information is confirmed when you press Complete rental.';
+ setTimeout(quiet, 300);
 }
-const app = $('app');
-if (app) { new MutationObserver(install).observe(app, {childList:true, subtree:true}); install(); }
+export function enhanceModal() {
+ const transaction = $('transactionForm'), form = $('rentalForm');
+ if (!transaction || !form || transaction.dataset.summary) return;
+ transaction.dataset.summary = '1';
+ const val = id => ($(id) ? $(id).value.trim() : '');
+ const section = form.closest('section'), title = section && section.querySelector('h2') ? section.querySelector('h2').textContent : '';
+ const item = title.includes('—') ? title.split('—').slice(1).join('—').trim() : title;
+ const when = value => value ? value.replace('T', ' ') + ' Eastern' : '';
+ const money = value => value === '' ? '' : '$' + Number(value || 0).toFixed(2);
+ const rows = [
+  ['Item', item], ['Customer', val('name')], ['Phone', val('phone')],
+  ['Address', [val('street'), val('city'), val('state'), val('zip')].filter(Boolean).join(', ')],
+  ['Driver license', val('license') ? val('license') + (val('issuer') ? ' (' + val('issuer') + ')' : '') : ''],
+  ['Date of birth', val('dob')], ['Time out', when(val('outTime'))], ['Due back', when(val('dueTime'))],
+  ['Rental price', money(val('rentalPrice'))], ['Deposit', money(val('deposit'))]
+ ].filter(row => row[1]);
+ const box = document.createElement('div'), heading = document.createElement('h3'), list = document.createElement('ul');
+ heading.textContent = 'Confirm rental information';
+ for (const [label, value] of rows) { const li = document.createElement('li'); li.textContent = label + ': ' + value; list.append(li); }
+ box.append(heading, list);
+ transaction.before(box);
+ const button = transaction.querySelector('button');
+ if (button) button.textContent = 'Confirm and finalize';
+}
+if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {
+ const app = $('app'), modalBody = $('modalBody');
+ if (app) { new MutationObserver(install).observe(app, {childList: true, subtree: true}); install(); }
+ if (modalBody) { new MutationObserver(enhanceModal).observe(modalBody, {childList: true, subtree: true}); enhanceModal(); }
+}
