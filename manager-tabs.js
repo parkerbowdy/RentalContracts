@@ -15,7 +15,7 @@ if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') 
   bar.className = 'row no-print hidden';
   const make = (view, text) => {
    const button = document.createElement('button');
-   button.type = 'button'; button.dataset.view = view; button.textContent = text;
+   button.type = 'button'; button.dataset.tab = view; button.textContent = text;
    button.onclick = () => { location.hash = view === 'items' ? '#items' : '#contracts'; };
    return button;
   };
@@ -28,7 +28,7 @@ if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') 
    applyView([...app.children].filter(node => node.tagName === 'SECTION'), view);
    bar.classList.toggle('hidden', !manager);
    bar.querySelectorAll('button').forEach(button => {
-    const on = button.dataset.view === view;
+    const on = button.dataset.tab === view;
     button.classList.toggle('alt', !on);
     button.setAttribute('aria-pressed', on ? 'true' : 'false');
    });
