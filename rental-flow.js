@@ -1,10 +1,23 @@
 const $ = id => document.getElementById(id);
 export const DELAY = 400;
 const showStatus = (text, bad = false) => { const s = $('status'); if (s) { s.textContent = text; s.className = bad ? 'error' : 'ok'; } };
+export function addDollarSigns(form, make = tag => document.createElement(tag)) {
+ for (const id of ['rentalPrice', 'deposit']) {
+  const input = form.querySelector('#' + id);
+  if (!input || input.dataset.dollar) continue;
+  input.dataset.dollar = '1';
+  const wrap = make('span'), sign = make('span');
+  wrap.style.cssText = 'display:flex;align-items:center;gap:6px';
+  sign.textContent = '$'; sign.setAttribute('aria-hidden', 'true'); sign.style.cssText = 'font-weight:bold';
+  input.style.flex = '1';
+  input.before(wrap); wrap.append(sign, input);
+ }
+}
 export function install() {
  const form = $('rentalForm'), preview = $('previewButton'), canvas = $('signature');
  if (!form || !preview || !canvas || form.dataset.signatureFlow || typeof preview.onclick !== 'function') return;
  form.dataset.signatureFlow = '1';
+ addDollarSigns(form);
  const runPreview = preview.onclick;
  preview.textContent = 'Recalculate rental times';
  const section = form.closest('section');
